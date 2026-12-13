@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_MSG = 'дата должна быть в формате ГГГГ-ММ-ДД';
@@ -17,16 +17,35 @@ export class DictFiltersDto {
   @Transform(emptyToUndefined)
   @Matches(DATE_RE, { message: `startDate: ${DATE_MSG}` })
   startDate?: string;
+
+  @ApiPropertyOptional({ example: 1, default: 1, description: 'Номер страницы, начиная с 1' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'page должен быть целым числом' })
+  @Min(1, { message: 'page должен быть не меньше 1' })
+  page?: number;
+
+  @ApiPropertyOptional({ example: 12, default: 12, description: 'Размер страницы (не больше 100)' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'limit должен быть целым числом' })
+  @Min(1, { message: 'limit должен быть не меньше 1' })
+  @Max(100, { message: 'limit должен быть не больше 100' })
+  limit?: number;
 }
 
 export class FeedQueryDto {
-  @ApiProperty({ example: 1, description: 'ID опубликованного словаря (обязательно)' })
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'ID словаря. Без id - первая карточка ленты сессии из Redis',
+  })
+  @IsOptional()
   @Type(() => Number)
-  @IsInt({ message: 'id обязателен и должен быть целым числом' })
+  @IsInt({ message: 'id должен быть целым числом' })
   @Min(1, { message: 'id должен быть не меньше 1' })
-  id: number;
+  id?: number;
 
-  @ApiPropertyOptional({ example: true, description: 'true — вернуть словарь, следующий за id' })
+  @ApiPropertyOptional({ example: true, description: 'true - вернуть словарь, следующий за id в ленте сессии' })
   @IsOptional()
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   @IsBoolean()

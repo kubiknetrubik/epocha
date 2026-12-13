@@ -10,6 +10,8 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
   UploadedFiles,
   UseGuards,
   UseInterceptors,
@@ -29,6 +31,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import { memoryStorage } from 'multer';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -45,7 +48,8 @@ import {
   LikeResultDto,
   PublishDictDto,
 } from './archaismdict.dto';
-import { DictDetailDto, DictFeedDto, DictListItemDto } from './archaismdict.serializer';
+import { DictDetailDto, DictFeedDto, DictListPageDto, FeedInitDto } from './archaismdict.serializer';
+import { FEED_COOKIE, FeedService } from './feed.service';
 
 const MediaUpload = FileFieldsInterceptor(
   [
@@ -68,30 +72,64 @@ const MediaUpload = FileFieldsInterceptor(
 @ApiTags('Словари архаизмов')
 @Controller('dicts')
 export class DictsApiController {
-  constructor(private readonly service: DictsApiService) {}
+  constructor(
+    private readonly service: DictsApiService,
+    private readonly feeds: FeedService,
+  ) {}
 
   @Get()
   @ApiOperation({
-    summary: 'Список опубликованных словарей с фильтром по startDate',
-    description: 'Доступно гостю. Для авторизованного пользователя isMine = 1 у его словарей.',
+    summary: 'Страница опубликованных словарей с фильтром по startDate',
+    description:
+      'Доступно гостю. Пагинация: page (с 1) и limit (до 100). Сортировка по нижней дате. ' +
+      'В ответе total - всего словарей с учётом фильтра, timeMs - время запросов к БД. ' +
+      'Для авторизованного пользователя isMine = 1 у его словарей.',
   })
-  @ApiOkResponse({ type: DictListItemDto, isArray: true })
+  @ApiOkResponse({ type: DictListPageDto })
   list(@Query() filters: DictFiltersDto, @CurrentUser() user?: SessionUser) {
     return this.service.list(filters, user?.id);
   }
 
-  @Get('feed')
+  @Post('feed')
+  @HttpCode(200)
   @ApiOperation({
-    summary: 'Лента: опубликованный словарь по id, с next=true — следующий за ним',
-    description: 'Доступно гостю. Для авторизованного пользователя liked = 1, если он поставил лайк.',
+    summary: 'Сформировать ленту сессии: 100 случайных неповторяющихся словарей в Redis',
+    description:
+      'Вызывается при загрузке приложения. Сессия ленты - кука feedId (выдаётся автоматически, ' +
+      'авторизация не нужна). В Redis ключ feed:<feedId> - список id, индекс - порядковый номер карточки.',
   })
-  @ApiOkResponse({ type: DictFeedDto })
-  @ApiBadRequestResponse({ description: 'id не передан или не целое число ≥ 1' })
-  @ApiNotFoundResponse({ description: 'Словаря нет среди опубликованных' })
-  feed(@Query() query: FeedQueryDto, @CurrentUser() user?: SessionUser) {
-    return this.service.feed(query.id, query.next, user?.id);
+  @ApiOkResponse({ type: FeedInitDto })
+  initFeed(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.service.initFeed(this.feedId(req, res));
   }
 
+  @Get('feed')
+  @ApiOperation({
+    summary: 'Лента сессии из Redis: словарь по id, с next=true - следующий в ленте',
+    description:
+      'Доступно гостю. Без id - первая карточка ленты. После 100-й карточки next=true формирует новые 100. ' +
+      'Для авторизованного пользователя liked = 1, если он поставил лайк.',
+  })
+  @ApiOkResponse({ type: DictFeedDto })
+  @ApiBadRequestResponse({ description: 'id не целое число ≥ 1' })
+  @ApiNotFoundResponse({ description: 'Словаря нет среди опубликованных' })
+  feed(
+    @Query() query: FeedQueryDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @CurrentUser() user?: SessionUser,
+  ) {
+    return this.service.feed(this.feedId(req, res), query.id, query.next, user?.id);
+  }
+
+  private feedId(req: Request, res: Response): string {
+    let feedId: string | undefined = req.cookies?.[FEED_COOKIE];
+    if (!feedId) {
+      feedId = this.feeds.newFeedId();
+      res.cookie(FEED_COOKIE, feedId, { httpOnly: true, sameSite: 'lax', path: '/', maxAge: this.feeds.ttlSec * 1000 });
+    }
+    return feedId;
+  }
 
   @Get('draft')
   @UseGuards(AuthGuard)

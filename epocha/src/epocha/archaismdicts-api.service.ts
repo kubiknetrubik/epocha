@@ -6,12 +6,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, MoreThanOrEqual, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { ArchaismDicts, DictStatus } from './entities/archaism_dict.entity';
 import { DictLikes } from './entities/dict_like.entity';
 import { DictSerializer } from './archaismdict.serializer';
 import { CreateDictDto, DictFiltersDto, LikeDictDto, PublishDictDto } from './archaismdict.dto';
 import { MinioService } from './minio.service';
+import { FeedService } from './feed.service';
 
 export interface UploadedMedia {
   image?: Express.Multer.File[];
@@ -25,33 +26,72 @@ export class DictsApiService {
     @InjectRepository(DictLikes) private readonly likes: Repository<DictLikes>,
     private readonly minio: MinioService,
     private readonly serializer: DictSerializer,
+    private readonly feeds: FeedService,
   ) {}
 
   async list(filters: DictFiltersDto, userId?: number) {
-    const where: FindOptionsWhere<ArchaismDicts> = { status: DictStatus.PUBLISHED };
-    if (filters.startDate) where.startDate = MoreThanOrEqual(filters.startDate);
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 12;
+    const query = this.dicts
+      .createQueryBuilder('d')
+      .where('d.status = :status', { status: DictStatus.PUBLISHED });
+    if (filters.startDate) query.andWhere('d.startDate >= :startDate', { startDate: filters.startDate });
 
-    const items = await this.dicts.find({
-      where,
-      relations: { likes: true },
-      order: { publishedAt: 'DESC', id: 'DESC' },
-    });
-    return items.map((d) => this.serializer.list(d, userId));
+    const started = performance.now();
+    const total = await query.getCount();
+    const items = await query
+      .clone()
+      .orderBy('d.startDate', 'ASC')
+      .addOrderBy('d.id', 'ASC')
+      .offset((page - 1) * limit)
+      .limit(limit)
+      .getMany();
+
+    const counts = new Map<number, number>();
+    if (items.length) {
+      const rows: { dictId: number; count: string }[] = await this.likes
+        .createQueryBuilder('l')
+        .select('l.dictId', 'dictId')
+        .addSelect('COUNT(*)', 'count')
+        .where('l.dictId IN (:...ids)', { ids: items.map((d) => d.id) })
+        .groupBy('l.dictId')
+        .getRawMany();
+      rows.forEach((r) => counts.set(Number(r.dictId), Number(r.count)));
+    }
+    const timeMs = Math.round((performance.now() - started) * 10) / 10;
+
+    return { total, page, limit, timeMs, data: items.map((d) => this.serializer.list(Object.assign(d, { likesCount: counts.get(d.id) ?? 0 }), userId)) };
   }
 
-  async feed(id: number, next = false, userId?: number) {
-    const published = await this.dicts.find({
-      where: { status: DictStatus.PUBLISHED },
-      relations: { likes: true },
-      order: { publishedAt: 'DESC', id: 'DESC' },
-    });
-    if (published.length === 0) throw new NotFoundException('Лента пуста');
+  async feed(feedId: string, id?: number, next = false, userId?: number) {
+    let ids = await this.feeds.get(feedId);
+    if (ids.length === 0) throw new NotFoundException('Лента пуста');
 
-    let index = published.findIndex((d) => d.id === id);
-    if (index < 0) throw new NotFoundException(`Словарь с ID ${id} не найден в ленте`);
-    if (next) index = (index + 1) % published.length;
-    const nextId = published[(index + 1) % published.length].id;
-    return this.serializer.feed(published[index], nextId, userId);
+    let position = id === undefined ? 0 : ids.indexOf(id);
+    let dictId = id ?? ids[0];
+    if (next) {
+      if (position < 0) position = 0;
+      else if (position + 1 >= ids.length) {
+        ids = await this.feeds.create(feedId);
+        position = 0;
+      } else position += 1;
+      dictId = ids[position];
+    }
+
+    const dict = await this.dicts.findOne({
+      where: { id: dictId, status: DictStatus.PUBLISHED },
+      relations: { likes: true },
+    });
+    if (!dict) throw new NotFoundException(`Словарь с ID ${dictId} не найден в ленте`);
+
+    const nextId = position >= 0 && position + 1 < ids.length ? ids[position + 1] : ids[0];
+    return this.serializer.feed(dict, nextId, position >= 0 ? position : null, ids.length, userId);
+  }
+
+  async initFeed(feedId: string) {
+    const ids = await this.feeds.create(feedId);
+    if (ids.length === 0) throw new NotFoundException('Лента пуста');
+    return { feedSize: ids.length, firstId: ids[0] };
   }
 
   async getDraft(userId: number) {

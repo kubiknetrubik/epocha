@@ -31,9 +31,31 @@ export class DictDetailDto {
   isMine: 0 | 1;
 }
 
+export class DictListPageDto {
+  @ApiProperty({ example: 94950, description: 'Всего словарей с учётом фильтра' }) total: number;
+  @ApiProperty({ example: 1 }) page: number;
+  @ApiProperty({ example: 12 }) limit: number;
+  @ApiProperty({ example: 3.2, description: 'Время выполнения запросов к БД, мс' }) timeMs: number;
+  @ApiProperty({ type: DictListItemDto, isArray: true }) data: DictListItemDto[];
+}
+
 export class DictFeedDto extends DictDetailDto {
-  @ApiProperty({ example: 2, description: 'ID следующего словаря в ленте (по кругу)' })
+  @ApiProperty({ example: 2, description: 'ID следующего словаря в ленте сессии' })
   nextId: number;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 0,
+    description: 'Порядковый номер карточки в ленте сессии (с 0), null - словаря нет в ленте',
+  })
+  position: number | null;
+  @ApiProperty({ example: 100, description: 'Размер ленты сессии в Redis' })
+  feedSize: number;
+}
+
+export class FeedInitDto {
+  @ApiProperty({ example: 100, description: 'Сколько карточек попало в новую ленту' }) feedSize: number;
+  @ApiProperty({ example: 17, description: 'ID первой карточки ленты' }) firstId: number;
 }
 
 @Injectable()
@@ -47,7 +69,7 @@ export class DictSerializer {
       imageUrl: this.minio.publicUrl(d.imageUrl),
       startDate: d.startDate,
       endDate: d.endDate,
-      likesCount: d.likes?.length ?? 0,
+      likesCount: (d as ArchaismDicts & { likesCount?: number }).likesCount ?? d.likes?.length ?? 0,
       isMine: userId !== undefined && d.userId === userId ? 1 : 0,
     };
   }
@@ -69,7 +91,7 @@ export class DictSerializer {
     };
   }
 
-  feed(d: ArchaismDicts, nextId: number, userId?: number): DictFeedDto {
-    return { ...this.detail(d, userId), nextId };
+  feed(d: ArchaismDicts, nextId: number, position: number | null, feedSize: number, userId?: number): DictFeedDto {
+    return { ...this.detail(d, userId), nextId, position, feedSize };
   }
 }
