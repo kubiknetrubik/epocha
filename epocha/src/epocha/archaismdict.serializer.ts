@@ -53,11 +53,6 @@ export class DictFeedDto extends DictDetailDto {
   feedSize: number;
 }
 
-export class FeedInitDto {
-  @ApiProperty({ example: 100, description: 'Сколько карточек попало в новую ленту' }) feedSize: number;
-  @ApiProperty({ example: 17, description: 'ID первой карточки ленты' }) firstId: number;
-}
-
 @Injectable()
 export class DictSerializer {
   constructor(private readonly minio: MinioService) {}

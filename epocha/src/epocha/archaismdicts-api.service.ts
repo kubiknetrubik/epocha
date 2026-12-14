@@ -32,6 +32,7 @@ export class DictsApiService {
   async list(filters: DictFiltersDto, userId?: number) {
     const page = filters.page ?? 1;
     const limit = filters.limit ?? 12;
+
     const query = this.dicts
       .createQueryBuilder('d')
       .where('d.status = :status', { status: DictStatus.PUBLISHED });
@@ -86,12 +87,6 @@ export class DictsApiService {
 
     const nextId = position >= 0 && position + 1 < ids.length ? ids[position + 1] : ids[0];
     return this.serializer.feed(dict, nextId, position >= 0 ? position : null, ids.length, userId);
-  }
-
-  async initFeed(feedId: string) {
-    const ids = await this.feeds.create(feedId);
-    if (ids.length === 0) throw new NotFoundException('Лента пуста');
-    return { feedSize: ids.length, firstId: ids[0] };
   }
 
   async getDraft(userId: number) {

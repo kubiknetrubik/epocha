@@ -29,6 +29,7 @@ const sqlArray = (items: string[]) => `ARRAY[${items.map((s) => `'${s}'`).join('
 
 async function run() {
   await dataSource.initialize();
+
   const users = dataSource.getRepository(Users);
   for (const username of SEED_USERS) {
     if (!(await users.findOne({ where: { username } }))) {
@@ -36,6 +37,7 @@ async function run() {
     }
   }
   const userIds = (await users.find({ where: SEED_USERS.map((username) => ({ username })) })).map((u) => u.id);
+
   const started = Date.now();
   await dataSource.query(
     `
@@ -62,6 +64,7 @@ async function run() {
     `,
     [userIds, COUNT],
   );
+
   await dataSource.query('ANALYZE archaism_dicts');
   const [{ count }] = await dataSource.query('SELECT count(*)::int AS count FROM archaism_dicts');
   console.log(`Добавлено ${COUNT} словарей за ${((Date.now() - started) / 1000).toFixed(1)} с, всего в таблице: ${count}`);

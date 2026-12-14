@@ -37,7 +37,7 @@ export class FeedService implements OnModuleDestroy {
     return `feed:${feedId}`;
   }
 
-  async create(feedId: string): Promise<number[]> {
+    async create(feedId: string): Promise<number[]> {
     const rows: { id: number }[] = await this.dicts.query(
       `SELECT id FROM archaism_dicts WHERE status = $1 ORDER BY random() LIMIT $2`,
       [DictStatus.PUBLISHED, FEED_SIZE],
@@ -50,7 +50,7 @@ export class FeedService implements OnModuleDestroy {
     return ids;
   }
 
-  async get(feedId: string): Promise<number[]> {
+    async get(feedId: string): Promise<number[]> {
     const ids = (await this.redis.lrange(this.key(feedId), 0, -1)).map(Number);
     if (ids.length) {
       await this.redis.expire(this.key(feedId), this.ttlSec);

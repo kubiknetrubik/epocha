@@ -48,7 +48,7 @@ import {
   LikeResultDto,
   PublishDictDto,
 } from './archaismdict.dto';
-import { DictDetailDto, DictFeedDto, DictListPageDto, FeedInitDto } from './archaismdict.serializer';
+import { DictDetailDto, DictFeedDto, DictListPageDto } from './archaismdict.serializer';
 import { FEED_COOKIE, FeedService } from './feed.service';
 
 const MediaUpload = FileFieldsInterceptor(
@@ -90,24 +90,11 @@ export class DictsApiController {
     return this.service.list(filters, user?.id);
   }
 
-  @Post('feed')
-  @HttpCode(200)
-  @ApiOperation({
-    summary: 'Сформировать ленту сессии: 100 случайных неповторяющихся словарей в Redis',
-    description:
-      'Вызывается при загрузке приложения. Сессия ленты - кука feedId (выдаётся автоматически, ' +
-      'авторизация не нужна). В Redis ключ feed:<feedId> - список id, индекс - порядковый номер карточки.',
-  })
-  @ApiOkResponse({ type: FeedInitDto })
-  initFeed(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    return this.service.initFeed(this.feedId(req, res));
-  }
-
   @Get('feed')
   @ApiOperation({
     summary: 'Лента сессии из Redis: словарь по id, с next=true - следующий в ленте',
     description:
-      'Доступно гостю. Без id - первая карточка ленты. После 100-й карточки next=true формирует новые 100. ' +
+      'Доступно гостю. Без id - первая карточка ленты сессии (лента формируется при первом обращении). После 100-й карточки next=true формирует новые 100. ' +
       'Для авторизованного пользователя liked = 1, если он поставил лайк.',
   })
   @ApiOkResponse({ type: DictFeedDto })
